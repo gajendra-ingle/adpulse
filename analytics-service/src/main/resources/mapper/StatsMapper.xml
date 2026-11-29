@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.adpulse.analytics.mapper.StatsMapper">
+
+    <!-- Atomic increment: safe with many concurrent consumers writing to the same hour bucket -->
+    <insert id="upsertHourly">
+        INSERT INTO campaign_hourly_stats (campaign_id, stat_hour, advertiser_id, impressions, clicks, spend, updated_at)
+        VALUES (#{campaignId}, #{statHour}, #{advertiserId}, #{impressions}, #{clicks}, #{spend}, now())
+        ON CONFLICT (campaign_id, stat_hour) DO UPDATE
+        SET impressions = campaign_hourly_stats.impressions + EXCLUDED.impressions,
+            clicks = campaign_hourly_stats.clicks + EXCLUDED.clicks,
+            spend = campaign_hourly_stats.spend + EXCLUDED.spend,
+            updated_at = now()
+    </insert>
+
+    <select id="findHourly" resultType="CampaignHourlyStat">
+        SELECT campaign_id, stat_hour, advertiser_id, impressions, clicks, spend
+        FROM campaign_hourly_stats
+        WHERE campaign_id = #{campaignId}
+          AND stat_hour &gt;= #{from}
+          AND stat_hour &lt; #{to}
+        ORDER BY stat_hour
+    </select>
+
+    <select id="findCampaignOwner" resultType="java.lang.Long">
+        SELECT advertiser_id
+        FROM campaign_hourly_stats
+        WHERE campaign_id = #{campaignId}
+        LIMIT 1
+    </select>
+
+    <select id="summarizeByCampaign" resultType="CampaignTotals">
+        SELECT campaign_id,
+               SUM(impressions) AS impressions,
+               SUM(clicks)      AS clicks,
+               SUM(spend)       AS spend
+        FROM campaign_hourly_stats
+        <where>
+            stat_hour &gt;= #{from}
+            AND stat_hour &lt; #{to}
+            <if test="advertiserId != null">
+                AND advertiser_id = #{advertiserId}
+            </if>
+        </where>
+        GROUP BY campaign_id
+        ORDER BY SUM(spend) DESC, campaign_id
+    </select>
+</mapper>

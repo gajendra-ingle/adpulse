@@ -1,0 +1,81 @@
+server:
+  port: ${AUTH_SERVICE_PORT:8081}
+  shutdown: graceful
+
+spring:
+  application:
+    name: auth-service
+  config:
+    import: "optional:file:.env[.properties],optional:file:../.env[.properties]"
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
+  datasource:
+    url: jdbc:postgresql://${DB_HOST}:${DB_PORT}/${AUTH_DB_NAME}
+    username: ${POSTGRES_USER}
+    password: ${POSTGRES_PASSWORD}
+    hikari:
+      pool-name: auth-hikari
+      maximum-pool-size: ${DB_POOL_SIZE}
+      minimum-idle: 2
+      connection-timeout: 5000
+      max-lifetime: 1800000
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  jackson:
+    default-property-inclusion: non_null
+    serialization:
+      write-dates-as-timestamps: false
+
+mybatis:
+  mapper-locations: classpath:mapper/*.xml
+  type-aliases-package: com.adpulse.auth.domain
+  configuration:
+    map-underscore-to-camel-case: true
+    default-statement-timeout: 10
+    default-fetch-size: 100
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL}
+  instance:
+    prefer-ip-address: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: when-authorized
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING:1.0}
+  zipkin:
+    tracing:
+      endpoint: ${ZIPKIN_URL}
+
+logging:
+  level:
+    com.adpulse: ${LOG_LEVEL:INFO}
+
+adpulse:
+  security:
+    jwt:
+      secret: ${JWT_SECRET}
+      issuer: ${JWT_ISSUER}
+      access-token-ttl: ${JWT_ACCESS_TTL:15m}
+    internal-api-key: ${INTERNAL_API_KEY}
+    public-paths:
+      - /api/v1/auth/register
+      - /api/v1/auth/login
+      - /api/v1/auth/refresh
+      - /api/v1/auth/logout
+  auth:
+    refresh-token-ttl: ${JWT_REFRESH_TTL:7d}
+    admin-email: ${ADMIN_EMAIL:}
+    admin-password: ${ADMIN_PASSWORD:}

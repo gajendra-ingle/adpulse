@@ -1,0 +1,120 @@
+server:
+  port: ${AD_SERVING_SERVICE_PORT:8083}
+  shutdown: graceful
+
+spring:
+  application:
+    name: ad-serving-service
+  config:
+    import: "optional:file:.env[.properties],optional:file:../.env[.properties]"
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
+  jackson:
+    default-property-inclusion: non_null
+    serialization:
+      write-dates-as-timestamps: false
+  cloud:
+    openfeign:
+      client:
+        config:
+          default:
+            connect-timeout: 2000
+            read-timeout: 3000
+            logger-level: basic
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:29092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      acks: all
+      retries: 10
+      compression-type: lz4
+      batch-size: 32768
+      properties:
+        enable.idempotence: true
+        linger.ms: 5
+        delivery.timeout.ms: 30000
+        spring.json.add.type.headers: false
+    consumer:
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
+      properties:
+        spring.deserializer.value.delegate.class: org.springframework.kafka.support.serializer.JsonDeserializer
+        spring.json.value.default.type: com.adpulse.common.event.CampaignStatusEvent
+        spring.json.trusted.packages: com.adpulse.common.event
+        spring.json.use.type.headers: false
+    listener:
+      observation-enabled: true
+    template:
+      observation-enabled: true
+
+resilience4j:
+  retry:
+    instances:
+      campaignService:
+        max-attempts: 3
+        wait-duration: 500ms
+        enable-exponential-backoff: true
+        exponential-backoff-multiplier: 2
+  circuitbreaker:
+    instances:
+      campaignService:
+        sliding-window-size: 10
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 30s
+        permitted-number-of-calls-in-half-open-state: 2
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka}
+  instance:
+    prefer-ip-address: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: when-authorized
+  health:
+    circuitbreakers:
+      enabled: true
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING:1.0}
+  zipkin:
+    tracing:
+      endpoint: ${ZIPKIN_URL:http://localhost:9411/api/v2/spans}
+
+logging:
+  level:
+    com.adpulse: ${LOG_LEVEL:INFO}
+
+adpulse:
+  security:
+    jwt:
+      secret: ${JWT_SECRET}
+      issuer: ${JWT_ISSUER:adpulse-auth}
+      access-token-ttl: ${JWT_ACCESS_TTL:15m}
+    internal-api-key: ${INTERNAL_API_KEY}
+    public-paths:
+      - /api/v1/ads/**
+      - /api/v1/track/**
+  ad-serving:
+    tracking-base-url: ${TRACKING_BASE_URL:http://localhost:8080}
+    tracking-token-secret: ${TRACKING_TOKEN_SECRET}
+    tracking-token-ttl: ${TRACKING_TOKEN_TTL:24h}
+    default-ctr: 0.01
+    cache-refresh-interval-ms: 30000
+  kafka:
+    partitions: 6
+    replicas: 1
+    topics:
+      ad-events: ${KAFKA_TOPIC_AD_EVENTS:adpulse.ad-events}
+      campaign-status: ${KAFKA_TOPIC_CAMPAIGN_STATUS:adpulse.campaign-status}

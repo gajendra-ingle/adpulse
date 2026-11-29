@@ -1,0 +1,101 @@
+server:
+  port: ${ANALYTICS_SERVICE_PORT:8084}
+  shutdown: graceful
+
+spring:
+  application:
+    name: analytics-service
+  config:
+    import: "optional:file:.env[.properties],optional:file:../.env[.properties]"
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${ANALYTICS_DB_NAME:analytics_db}
+    username: ${POSTGRES_USER}
+    password: ${POSTGRES_PASSWORD}
+    hikari:
+      pool-name: analytics-hikari
+      maximum-pool-size: ${DB_POOL_SIZE:10}
+      minimum-idle: 2
+      connection-timeout: 5000
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  jackson:
+    default-property-inclusion: non_null
+    serialization:
+      write-dates-as-timestamps: false
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:29092}
+    # The producer is only used to publish failed records to the dead-letter topic.
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      acks: all
+      properties:
+        spring.json.add.type.headers: false
+    consumer:
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
+      properties:
+        spring.deserializer.value.delegate.class: org.springframework.kafka.support.serializer.JsonDeserializer
+        spring.json.value.default.type: com.adpulse.common.event.AdEvent
+        spring.json.trusted.packages: com.adpulse.common.event
+        spring.json.use.type.headers: false
+        max.poll.records: 500
+    listener:
+      concurrency: 3
+      observation-enabled: true
+    template:
+      observation-enabled: true
+
+mybatis:
+  mapper-locations: classpath:mapper/*.xml
+  type-aliases-package: com.adpulse.analytics.domain
+  configuration:
+    map-underscore-to-camel-case: true
+    default-statement-timeout: 15
+    default-fetch-size: 500
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka}
+  instance:
+    prefer-ip-address: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: when-authorized
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING:1.0}
+  zipkin:
+    tracing:
+      endpoint: ${ZIPKIN_URL:http://localhost:9411/api/v2/spans}
+
+logging:
+  level:
+    com.adpulse: ${LOG_LEVEL:INFO}
+
+adpulse:
+  security:
+    jwt:
+      secret: ${JWT_SECRET}
+      issuer: ${JWT_ISSUER:adpulse-auth}
+      access-token-ttl: ${JWT_ACCESS_TTL:15m}
+    internal-api-key: ${INTERNAL_API_KEY}
+  kafka:
+    consumer-group: analytics-aggregator
+    topics:
+      ad-events: ${KAFKA_TOPIC_AD_EVENTS:adpulse.ad-events}
+  analytics:
+    max-range-days: 92

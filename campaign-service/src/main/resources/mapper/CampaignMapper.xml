@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.adpulse.campaign.mapper.CampaignMapper">
+
+    <resultMap id="campaignResultMap" type="Campaign">
+        <id property="id" column="id"/>
+        <result property="advertiserId" column="advertiser_id"/>
+        <result property="name" column="name"/>
+        <result property="status" column="status"/>
+        <result property="bidType" column="bid_type"/>
+        <result property="bidAmount" column="bid_amount"/>
+        <result property="totalBudget" column="total_budget"/>
+        <result property="spentAmount" column="spent_amount"/>
+        <result property="startDate" column="start_date"/>
+        <result property="endDate" column="end_date"/>
+        <result property="targetCountries" column="target_countries"
+                typeHandler="com.adpulse.campaign.mapper.typehandler.StringListArrayTypeHandler"/>
+        <result property="targetDevices" column="target_devices"
+                typeHandler="com.adpulse.campaign.mapper.typehandler.StringListArrayTypeHandler"/>
+        <result property="targetCategories" column="target_categories"
+                typeHandler="com.adpulse.campaign.mapper.typehandler.StringListArrayTypeHandler"/>
+        <result property="version" column="version"/>
+        <result property="createdAt" column="created_at"/>
+        <result property="updatedAt" column="updated_at"/>
+    </resultMap>
+
+    <resultMap id="campaignWithCreativesResultMap" type="Campaign" extends="campaignResultMap">
+        <collection property="creatives" ofType="Creative" columnPrefix="cr_"
+                    resultMap="com.adpulse.campaign.mapper.CreativeMapper.creativeResultMap"/>
+    </resultMap>
+
+    <sql id="campaignColumns">
+        id, advertiser_id, name, status, bid_type, bid_amount, total_budget, spent_amount,
+        start_date, end_date, target_countries, target_devices, target_categories,
+        version, created_at, updated_at
+    </sql>
+
+    <sql id="searchWhere">
+        <where>
+            <if test="advertiserId != null">
+                AND advertiser_id = #{advertiserId}
+            </if>
+            <if test="status != null">
+                AND status = #{status}
+            </if>
+            <if test="nameContains != null and nameContains != ''">
+                AND name ILIKE CONCAT('%', #{nameContains}, '%')
+            </if>
+        </where>
+    </sql>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO campaigns (
+            advertiser_id, name, status, bid_type, bid_amount, total_budget, spent_amount,
+            start_date, end_date, target_countries, target_devices, target_categories,
+            version, created_at, updated_at)
+        VALUES (
+            #{advertiserId}, #{name}, #{status}, #{bidType}, #{bidAmount}, #{totalBudget}, #{spentAmount},
+            #{startDate}, #{endDate},
+            #{targetCountries, typeHandler=com.adpulse.campaign.mapper.typehandler.StringListArrayTypeHandler},
+            #{targetDevices, typeHandler=com.adpulse.campaign.mapper.typehandler.StringListArrayTypeHandler},
+            #{targetCategories, typeHandler=com.adpulse.campaign.mapper.typehandler.StringListArrayTypeHandler},
+            #{version}, #{createdAt}, #{updatedAt})
+    </insert>
+
+    <select id="findById" resultMap="campaignResultMap">
+        SELECT <include refid="campaignColumns"/>
+        FROM campaigns
+        WHERE id = #{id}
+    </select>
+
+    <select id="search" resultMap="campaignResultMap">
+        SELECT <include refid="campaignColumns"/>
+        FROM campaigns
+        <include refid="searchWhere"/>
+        ORDER BY created_at DESC, id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="count" resultType="long">
+        SELECT COUNT(*)
+        FROM campaigns
+        <include refid="searchWhere"/>
+    </select>
+
+    <update id="update">
+        UPDATE campaigns
+        SET name              = #{name},
+            bid_type          = #{bidType},
+            bid_amount        = #{bidAmount},
+            total_budget      = #{totalBudget},
+            start_date        = #{startDate},
+            end_date          = #{endDate},
+            target_countries  = #{targetCountries, typeHandler=com.adpulse.campaign.mapper.typehandler.StringListArrayTypeHandler},
+            target_devices    = #{targetDevices, typeHandler=com.adpulse.campaign.mapper.typehandler.StringListArrayTypeHandler},
+            target_categories = #{targetCategories, typeHandler=com.adpulse.campaign.mapper.typehandler.StringListArrayTypeHandler},
+            version           = version + 1,
+            updated_at        = now()
+        WHERE id = #{id}
+          AND version = #{version}
+          AND status IN ('DRAFT', 'PAUSED')
+    </update>
+
+    <update id="updateStatus">
+        UPDATE campaigns
+        SET status     = #{newStatus},
+            version    = version + 1,
+            updated_at = now()
+        WHERE id = #{id}
+          AND status = #{expectedStatus}
+          AND version = #{version}
+    </update>
+
+
+    <select id="addSpend" resultType="SpendResult" flushCache="true" useCache="false">
+        UPDATE campaigns
+        SET spent_amount = spent_amount + #{cost},
+            status       = CASE
+                               WHEN status = 'ACTIVE' AND spent_amount + #{cost} &gt;= total_budget THEN 'EXHAUSTED'
+                               ELSE status
+                           END,
+            updated_at   = now()
+        WHERE id = #{id}
+        RETURNING id, advertiser_id, status, spent_amount, total_budget
+    </select>
+
+    <select id="findServableCampaigns" resultMap="campaignWithCreativesResultMap">
+        SELECT c.id, c.advertiser_id, c.name, c.status, c.bid_type, c.bid_amount, c.total_budget, c.spent_amount,
+               c.start_date, c.end_date, c.target_countries, c.target_devices, c.target_categories,
+               c.version, c.created_at, c.updated_at,
+               cr.id          AS cr_id,
+               cr.campaign_id AS cr_campaign_id,
+               cr.name        AS cr_name,
+               cr.title       AS cr_title,
+               cr.description AS cr_description,
+               cr.image_url   AS cr_image_url,
+               cr.landing_url AS cr_landing_url,
+               cr.size        AS cr_size,
+               cr.status      AS cr_status,
+               cr.created_at  AS cr_created_at
+        FROM campaigns c
+        JOIN creatives cr ON cr.campaign_id = c.id AND cr.status = 'ACTIVE'
+        WHERE c.status = 'ACTIVE'
+          AND c.start_date &lt;= #{today}
+          AND c.end_date &gt;= #{today}
+          AND c.spent_amount &lt; c.total_budget
+        ORDER BY c.id, cr.id
+    </select>
+</mapper>
